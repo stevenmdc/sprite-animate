@@ -9,14 +9,12 @@ export const SPRITE_FORMATS = [
     label: "1024x1024",
     expectedWidth: 1024,
     expectedHeight: 1024,
-    helper: "Full-image 4x3 split (width/4, height/3).",
   },
   {
     id: "sheet_2048x2048",
     label: "2048x2048",
     expectedWidth: 2048,
     expectedHeight: 2048,
-    helper: "Full-image 4x3 split (width/4, height/3).",
   },
 ] as const;
 

@@ -8,9 +8,9 @@ type PreviewPanelProps = {
 export default function PreviewPanel({ previewStyle, previewAspectRatio }: PreviewPanelProps) {
   return (
     <div>
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-700">Rendered Frame</h2>
-      <div className="mt-3 flex justify-center rounded-lg border border-neutral-300 bg-neutral-100 p-3">
-        <div className="w-full max-w-64">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-700">sprite-animate</h2>
+      <div className="mt-2 flex justify-center rounded-lg border border-neutral-300 bg-neutral-100 p-2">
+        <div className="w-full max-w-52">
           <div
             className="w-full rounded border border-neutral-400 bg-neutral-200"
             style={{ ...previewStyle, imageRendering: "pixelated", aspectRatio: previewAspectRatio }}

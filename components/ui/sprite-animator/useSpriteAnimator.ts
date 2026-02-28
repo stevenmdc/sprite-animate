@@ -1,7 +1,25 @@
+import { GIFEncoder, applyPalette, quantize } from "gifenc";
 import { ChangeEvent, CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_FPS, TOTAL_FRAMES, type SpriteFormatId } from "./constants";
+import { DEFAULT_FPS, TOTAL_FRAMES, type SpriteFormat, type SpriteFormatId } from "./constants";
 import type { FrameMetrics, ImageSize, UploadStatus } from "./types";
-import { buildStripFromGrid, getSpriteFormat, getStatusTone, getUploadStatusText, nextFrame, prevFrame } from "./utils";
+import {
+  buildStripFromGrid,
+  downloadBlob,
+  fileNameBase,
+  getGridCompatibility,
+  getSpriteFormat,
+  getStatusTone,
+  getUploadStatusText,
+  loadImage,
+  nextFrame,
+  prevFrame,
+} from "./utils";
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
 export function useSpriteAnimator() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -20,10 +38,12 @@ export function useSpriteAnimator() {
   const [loadedFileName, setLoadedFileName] = useState<string>("");
   const [fps, setFps] = useState<number>(DEFAULT_FPS);
   const [currentFrame, setCurrentFrame] = useState<number>(0);
-  const [showFramePicker, setShowFramePicker] = useState<boolean>(false);
   const [loop, setLoop] = useState<boolean>(true);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [exportStatus, setExportStatus] = useState<string>("");
+  const [isExportingGif, setIsExportingGif] = useState<boolean>(false);
+  const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
 
   const selectedFormat = useMemo(() => getSpriteFormat(spriteFormatId), [spriteFormatId]);
   const frameDurationMs = useMemo(() => 1000 / fps, [fps]);
@@ -39,6 +59,7 @@ export function useSpriteAnimator() {
     if (!frameMetrics || !imageSize || imageSize.height <= 0) {
       return 100;
     }
+
     return (frameMetrics.usableHeight / imageSize.height) * 100;
   }, [frameMetrics, imageSize]);
 
@@ -65,6 +86,39 @@ export function useSpriteAnimator() {
   }, [currentFrame, frameMetrics, stripUrl]);
 
   const statusTone = useMemo(() => getStatusTone(uploadStatus.kind), [uploadStatus.kind]);
+
+  const applyProcessedSheet = (
+    objectUrl: string,
+    fileName: string,
+    format: SpriteFormat,
+    imageWidth: number,
+    imageHeight: number,
+    nextFrameMetrics: FrameMetrics,
+    nextStripUrl: string,
+  ) => {
+    const compatibility = getGridCompatibility(imageWidth, imageHeight);
+
+    setSheetUrl(objectUrl);
+    setImageSize({ width: imageWidth, height: imageHeight });
+    setLoadedFileName(fileName);
+    setCurrentFrame(0);
+    setIsPlaying(false);
+
+    setStripUrl(nextStripUrl);
+    setFrameMetrics(nextFrameMetrics);
+    setUploadStatus(
+      getUploadStatusText(
+        fileName,
+        imageWidth,
+        imageHeight,
+        nextFrameMetrics,
+        format,
+        compatibility,
+      ),
+    );
+
+    return compatibility;
+  };
 
   useEffect(() => {
     return () => {
@@ -157,7 +211,30 @@ export function useSpriteAnimator() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [currentFrame, fps, frameDurationMs, isPlaying, stripUrl]);
+  }, [currentFrame, frameDurationMs, isPlaying, stripUrl]);
+
+  const processSheetFromUrl = async (
+    objectUrl: string,
+    fileName: string,
+    format: SpriteFormat,
+  ) => {
+    const {
+      stripDataUrl,
+      imageHeight,
+      imageWidth,
+      frameMetrics: nextFrameMetrics,
+    } = await buildStripFromGrid(objectUrl);
+
+    return applyProcessedSheet(
+      objectUrl,
+      fileName,
+      format,
+      imageWidth,
+      imageHeight,
+      nextFrameMetrics,
+      stripDataUrl,
+    );
+  };
 
   const onUploadFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -176,19 +253,8 @@ export function useSpriteAnimator() {
     sheetObjectUrlRef.current = objectUrl;
 
     try {
-      const { stripDataUrl, imageHeight, imageWidth, frameMetrics: nextFrameMetrics } =
-        await buildStripFromGrid(objectUrl);
-
-      setSheetUrl(objectUrl);
-      setStripUrl(stripDataUrl);
-      setCurrentFrame(0);
-      setIsPlaying(false);
-      setFrameMetrics(nextFrameMetrics);
-      setImageSize({ width: imageWidth, height: imageHeight });
-      setLoadedFileName(file.name);
-      setUploadStatus(
-        getUploadStatusText(file.name, imageWidth, imageHeight, nextFrameMetrics, selectedFormat),
-      );
+      await processSheetFromUrl(objectUrl, file.name, selectedFormat);
+      setExportStatus("");
     } catch {
       setUploadStatus({
         kind: "error",
@@ -199,6 +265,7 @@ export function useSpriteAnimator() {
       setFrameMetrics(null);
       setImageSize(null);
       setLoadedFileName("");
+      setIsPlaying(false);
       URL.revokeObjectURL(objectUrl);
       if (sheetObjectUrlRef.current === objectUrl) {
         sheetObjectUrlRef.current = null;
@@ -283,51 +350,201 @@ export function useSpriteAnimator() {
     setCurrentFrame(frame);
   };
 
-  const onToggleFramePicker = () => {
-    setShowFramePicker((value) => !value);
-  };
-
   const onPresetChange = async (nextFormatId: SpriteFormatId) => {
     setSpriteFormatId(nextFormatId);
 
-    if (sheetObjectUrlRef.current && loadedFileName) {
-      const nextFormat = getSpriteFormat(nextFormatId);
-      try {
-        const { stripDataUrl, imageHeight, imageWidth, frameMetrics: nextFrameMetrics } =
-          await buildStripFromGrid(sheetObjectUrlRef.current);
-        setStripUrl(stripDataUrl);
-        setFrameMetrics(nextFrameMetrics);
-        setImageSize({ width: imageWidth, height: imageHeight });
-        setUploadStatus(
-          getUploadStatusText(
-            loadedFileName,
-            imageWidth,
-            imageHeight,
-            nextFrameMetrics,
-            nextFormat,
-          ),
-        );
-        setCurrentFrame(0);
-        setIsPlaying(false);
-      } catch {
-        setUploadStatus({
-          kind: "error",
-          text: "Could not reprocess image with the selected preset.",
-        });
-      }
+    if (!sheetObjectUrlRef.current || !loadedFileName) {
       return;
     }
 
-    if (imageSize && frameMetrics && loadedFileName) {
-      setUploadStatus(
-        getUploadStatusText(
-          loadedFileName,
-          imageSize.width,
-          imageSize.height,
-          frameMetrics,
-          getSpriteFormat(nextFormatId),
-        ),
+    const nextFormat = getSpriteFormat(nextFormatId);
+    try {
+      await processSheetFromUrl(
+        sheetObjectUrlRef.current,
+        loadedFileName,
+        nextFormat,
       );
+    } catch {
+      setUploadStatus({
+        kind: "error",
+        text: "Could not reprocess image with the selected preset.",
+      });
+    }
+  };
+
+  const onExportGif = async () => {
+    if (!stripUrl || !frameMetrics) {
+      setExportStatus("Load a sprite sheet before exporting.");
+      return;
+    }
+
+    setIsExportingGif(true);
+    setExportStatus("Encoding GIF...");
+
+    try {
+      const stripImage = await loadImage(stripUrl);
+      const canvas = document.createElement("canvas");
+      canvas.width = frameMetrics.frameWidth;
+      canvas.height = frameMetrics.frameHeight;
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Canvas context unavailable.");
+      }
+
+      context.imageSmoothingEnabled = false;
+      const gif = GIFEncoder();
+      const delay = Math.max(16, Math.round(1000 / fps));
+
+      for (let frameIndex = 0; frameIndex < TOTAL_FRAMES; frameIndex += 1) {
+        context.clearRect(0, 0, frameMetrics.frameWidth, frameMetrics.frameHeight);
+        context.drawImage(
+          stripImage,
+          frameIndex * frameMetrics.frameWidth,
+          0,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+          0,
+          0,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+        );
+
+        const imageData = context.getImageData(
+          0,
+          0,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+        );
+
+        const palette = quantize(imageData.data, 256);
+        const indexedPixels = applyPalette(imageData.data, palette);
+        const frameOptions = {
+          palette,
+          delay,
+          ...(frameIndex === 0 ? { repeat: loop ? 0 : -1 } : {}),
+        };
+
+        gif.writeFrame(
+          indexedPixels,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+          frameOptions,
+        );
+      }
+
+      gif.finish();
+
+      const output = Uint8Array.from(gif.bytes());
+      const blob = new Blob([output.buffer], { type: "image/gif" });
+      const baseName = fileNameBase(loadedFileName || "sprite");
+      downloadBlob(blob, `${baseName}-${fps}fps.gif`);
+      setExportStatus("GIF export complete.");
+    } catch {
+      setExportStatus("GIF export failed.");
+    } finally {
+      setIsExportingGif(false);
+    }
+  };
+
+  const onExportVideo = async () => {
+    if (!stripUrl || !frameMetrics) {
+      setExportStatus("Load a sprite sheet before exporting.");
+      return;
+    }
+
+    if (typeof MediaRecorder === "undefined") {
+      setExportStatus("Video export is not supported in this browser.");
+      return;
+    }
+
+    setIsExportingVideo(true);
+    setExportStatus("Recording video...");
+
+    let stream: MediaStream | null = null;
+
+    try {
+      const stripImage = await loadImage(stripUrl);
+      const canvas = document.createElement("canvas");
+      canvas.width = frameMetrics.frameWidth;
+      canvas.height = frameMetrics.frameHeight;
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Canvas context unavailable.");
+      }
+
+      context.imageSmoothingEnabled = false;
+
+      const preferredMimeTypes = ["video/mp4;codecs=avc1", "video/mp4"];
+      const fallbackMimeTypes = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+
+      let mimeType = preferredMimeTypes.find((value) => MediaRecorder.isTypeSupported(value));
+      let exportExtension = "mp4";
+      let usedFallback = false;
+
+      if (!mimeType) {
+        mimeType = fallbackMimeTypes.find((value) => MediaRecorder.isTypeSupported(value));
+        exportExtension = "webm";
+        usedFallback = true;
+      }
+
+      if (!mimeType) {
+        throw new Error("No supported video codec found.");
+      }
+
+      stream = canvas.captureStream(Math.max(1, fps));
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks: BlobPart[] = [];
+
+      const stopPromise = new Promise<void>((resolve, reject) => {
+        recorder.ondataavailable = (event: BlobEvent) => {
+          if (event.data.size > 0) {
+            chunks.push(event.data);
+          }
+        };
+        recorder.onstop = () => resolve();
+        recorder.onerror = () => reject(new Error("Recorder error"));
+      });
+
+      recorder.start();
+
+      const frameDelayMs = Math.max(16, Math.round(1000 / fps));
+      for (let frameIndex = 0; frameIndex < TOTAL_FRAMES; frameIndex += 1) {
+        context.clearRect(0, 0, frameMetrics.frameWidth, frameMetrics.frameHeight);
+        context.drawImage(
+          stripImage,
+          frameIndex * frameMetrics.frameWidth,
+          0,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+          0,
+          0,
+          frameMetrics.frameWidth,
+          frameMetrics.frameHeight,
+        );
+        await wait(frameDelayMs);
+      }
+
+      recorder.stop();
+      await stopPromise;
+
+      const videoBlob = new Blob(chunks, { type: mimeType });
+      const baseName = fileNameBase(loadedFileName || "sprite");
+      downloadBlob(videoBlob, `${baseName}-${fps}fps.${exportExtension}`);
+
+      if (usedFallback) {
+        setExportStatus("Video export complete as WebM (MP4 encoder unavailable).");
+      } else {
+        setExportStatus("MP4 export complete.");
+      }
+    } catch {
+      setExportStatus("Video export failed.");
+    } finally {
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+      setIsExportingVideo(false);
     }
   };
 
@@ -339,7 +556,6 @@ export function useSpriteAnimator() {
     selectedFormat,
     fps,
     currentFrame,
-    showFramePicker,
     loop,
     isPlaying,
     isDragging,
@@ -348,7 +564,10 @@ export function useSpriteAnimator() {
     sheetAspectRatio,
     gridUsedHeightPercent,
     statusTone,
-    hasSprite: Boolean(stripUrl),
+    hasSprite: Boolean(stripUrl && frameMetrics),
+    exportStatus,
+    isExportingGif,
+    isExportingVideo,
     onPresetChange,
     onFileInputChange,
     onDrop,
@@ -363,6 +582,7 @@ export function useSpriteAnimator() {
     onPause,
     onStop,
     onFramePick,
-    onToggleFramePicker,
+    onExportGif,
+    onExportVideo,
   };
 }

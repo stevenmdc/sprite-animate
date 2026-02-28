@@ -16,3 +16,11 @@ export type UploadStatus =
   | { kind: "ok"; text: string }
   | { kind: "warning"; text: string }
   | { kind: "error"; text: string };
+
+export type SourceDisplayMode = "full" | "used";
+
+export type GridCompatibility = {
+  isExact: boolean;
+  widthRemainder: number;
+  heightRemainder: number;
+};

@@ -1,5 +1,5 @@
 import { COLUMNS, ROWS, SPRITE_FORMATS, TOTAL_FRAMES, type SpriteFormat, type SpriteFormatId } from "./constants";
-import type { FrameMetrics, UploadStatus } from "./types";
+import type { FrameMetrics, GridCompatibility, UploadStatus } from "./types";
 
 export function getSpriteFormat(formatId: SpriteFormatId): SpriteFormat {
   const format = SPRITE_FORMATS.find((entry) => entry.id === formatId);
@@ -19,6 +19,26 @@ export function nextFrame(frame: number): number {
 
 export function prevFrame(frame: number): number {
   return (frame - 1 + TOTAL_FRAMES) % TOTAL_FRAMES;
+}
+
+export function getGridCompatibility(imageWidth: number, imageHeight: number): GridCompatibility {
+  const widthRemainder = imageWidth % COLUMNS;
+  const heightRemainder = imageHeight % ROWS;
+
+  return {
+    isExact: widthRemainder === 0 && heightRemainder === 0,
+    widthRemainder,
+    heightRemainder,
+  };
+}
+
+export function getStrictValidationError(imageWidth: number, imageHeight: number): string | null {
+  const compatibility = getGridCompatibility(imageWidth, imageHeight);
+  if (compatibility.isExact) {
+    return null;
+  }
+
+  return `Strict mode: dimensions must be divisible by 4x3. Current ${imageWidth}x${imageHeight} leaves ${compatibility.widthRemainder}px (width) and ${compatibility.heightRemainder}px (height).`;
 }
 
 export async function buildStripFromGrid(url: string): Promise<{
@@ -91,7 +111,15 @@ export function getUploadStatusText(
   imageHeight: number,
   frameMetrics: FrameMetrics,
   format: SpriteFormat,
+  compatibility: GridCompatibility,
 ): UploadStatus {
+  if (!compatibility.isExact) {
+    return {
+      kind: "warning",
+      text: `Loaded ${imageWidth}x${imageHeight}. Using 4x3 split with ${frameMetrics.frameWidth}x${frameMetrics.frameHeight} frames; ignored ${compatibility.widthRemainder}px width and ${compatibility.heightRemainder}px height.`,
+    };
+  }
+
   if (imageWidth === format.expectedWidth && imageHeight === format.expectedHeight) {
     return {
       kind: "ok",
@@ -101,8 +129,30 @@ export function getUploadStatusText(
 
   return {
     kind: "warning",
-    text: `Loaded ${imageWidth}x${imageHeight}. Using full-image 4x3 split: ${frameMetrics.frameWidth}x${frameMetrics.frameHeight} frames.`,
+    text: `Loaded ${imageWidth}x${imageHeight}. Preset ${format.label} differs, but split is exact at ${frameMetrics.frameWidth}x${frameMetrics.frameHeight}.`,
   };
+}
+
+export function fileNameBase(fileName: string): string {
+  return fileName.replace(/\.[^/.]+$/, "");
+}
+
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
 }
 
 export function getStatusTone(kind: UploadStatus["kind"]): string {

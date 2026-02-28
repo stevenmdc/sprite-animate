@@ -35,10 +35,11 @@ export default function UploadDropzone({
 }: UploadDropzoneProps) {
   const activeCol = currentFrame % 4;
   const activeRow = Math.floor(currentFrame / 4);
+  const usedAreaPercent = gridUsedHeightPercent;
 
   return (
     <div
-      className={`group relative cursor-pointer rounded-xl border-2 border-dashed bg-white p-4 transition-all duration-200 ${
+      className={`group relative cursor-pointer rounded-lg border-2 border-dashed bg-white p-3 transition-all duration-200 ${
         isDragging
           ? "border-neutral-600 shadow-[inset_0_0_0_1px_rgb(82,82,82)]"
           : "border-neutral-300 hover:border-neutral-500"
@@ -74,7 +75,7 @@ export default function UploadDropzone({
           />
           <div
             className="pointer-events-none absolute inset-x-0 top-0"
-            style={{ height: `${gridUsedHeightPercent}%` }}
+            style={{ height: `${usedAreaPercent}%` }}
           >
             <div
               className="absolute inset-0 opacity-75"
@@ -97,16 +98,16 @@ export default function UploadDropzone({
           <div
             className="pointer-events-none absolute inset-x-0 bottom-0 bg-neutral-900/12"
             style={{
-              height: `${Math.max(0, 100 - gridUsedHeightPercent)}%`,
+              height: `${Math.max(0, 100 - usedAreaPercent)}%`,
             }}
           />
-          <div className="pointer-events-none absolute left-2 top-2 rounded bg-neutral-900/80 px-2 py-1 font-mono text-[11px] text-neutral-100">
+          <div className="pointer-events-none absolute left-2 top-2 rounded bg-neutral-900/80 px-1.5 py-0.5 font-mono text-[10px] text-neutral-100">
             Source Grid 4x3
           </div>
         </div>
       ) : (
-        <div className="flex h-64 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-500">
-          <p className="text-sm font-medium">Drop sprite sheet here</p>
+        <div className="flex h-52 flex-col items-center justify-center rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-500">
+          <p className="text-xs font-medium">Drop sprite sheet here</p>
           <p className="font-mono text-xs">Preset: {presetLabel} | 4x3 | 12 frames</p>
         </div>
       )}
